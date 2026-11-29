@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import bcrypt from "bcryptjs";
 
 const userSchema = new mongoose.Schema({
     email: {
@@ -24,18 +25,18 @@ const userSchema = new mongoose.Schema({
     }
 }, { timestamps: true });
 
-userSchema.pre("save", async function (next) {
+userSchema.pre("save", async function () {
     if (!this.isModified("password")) {
-        return next()
+        return 
     };
     const hashedPassword = await bcrypt.hash(this.password, 10)
     this.password = hashedPassword;
-    return next()
+    return 
 });
 
 userSchema.methods.comparePassword = async function (password) {
     return await bcrypt.compare(password, this.password)  //boolean value 
 }
 
-const userModel =  mongoose.model("user", userSchema);
+const userModel = mongoose.model("user", userSchema);
 export default userModel;
