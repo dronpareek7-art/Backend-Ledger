@@ -58,4 +58,51 @@ export async function register(req, res) {
             message: "Internal server error"
         });
     }
-}   
+}
+
+export async function login(req, res) {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+        return res.status(400).json({
+            success: false,
+            message: "Email and password required"
+        })
+    }
+
+    const user = await userModel.findOne({
+        email: email.trim().toLowerCase()
+    }).select("+password");
+
+    if (!user) {
+        return res.status(401).json({
+            message: "Email or password is Invalid"
+        })
+    }
+
+    const isValidPassword = await user.comparePassword(password);
+    if (!isValidPassword) {
+        return res.status(401).json({
+            message: "Email or password is Invalid"
+        })
+    }
+    const token = jwt.sign({ user: user._id }, process.env.JWT_SECRET, { expiresIn: "3d" });
+
+    res.cookie("token", token,
+        {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === "production",
+            sameSite: "lax",
+            maxAge: 3 * 24 * 60 * 60 * 1000
+        });
+
+    res.status(200).json({
+        success: true,
+        user: {
+            _id: user._id,
+            name: user.name,
+            email: user.email
+        },
+        token
+    })
+}
