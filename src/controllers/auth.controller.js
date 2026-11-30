@@ -1,5 +1,6 @@
 import userModel from "../models/user.model.js";
 import jwt from "jsonwebtoken";
+import { sendEmail } from "../services/email.service.js";
 
 
 export async function register(req, res) {
@@ -22,6 +23,27 @@ export async function register(req, res) {
         const user = await userModel.create({
             email, password, name
         });
+
+        // Send welcome email after successful registration
+        try {
+            await sendEmail(
+                user.email,
+                "Welcome to Backend Ledger!",
+                `Hello ${user.name}, welcome to Backend Ledger. Your account has been created successfully.`,
+                `
+            <div style="font-family: Arial, sans-serif; padding: 20px;">
+                <h2>Welcome to Backend Ledger!</h2>
+                <p>Hello ${user.name},</p>
+                <p>Your account has been successfully created.</p>
+                <p>Thank you for joining us!</p>
+                <br/>
+                <p>Regards,<br/>Backend Ledger Team</p>
+            </div>
+        `
+            );
+        } catch (emailError) {
+            console.error("Welcome email failed:", emailError.message);
+        }
 
         const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: "3d" });
         res.cookie("token", token);
