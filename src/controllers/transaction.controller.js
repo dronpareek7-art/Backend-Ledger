@@ -1,12 +1,12 @@
-import accountModel from "../models/account.model";
-import transactionModel from "../models/transaction.model";
+import accountModel from "../models/account.model.js";
+import transactionModel from "../models/transaction.model.js";
 
 
 export async function createTransaction(req, res) {
     const { fromAccount, toAccount, amount, idempotencyKey } = req.body;
 
     if (!fromAccount || !toAccount || !amount || !idempotencyKey) {
-        return res.status(400).json({
+        return res.status(400).json({                     //client side se error hone pr 400 status code
             success: false,
             message: "fromAccount, toAccount, amount and idempotencyKey are required fields"
         })
