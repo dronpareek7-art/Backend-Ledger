@@ -1,0 +1,67 @@
+import accountModel from "../models/account.model.js";
+import transactionModel from "../models/transaction.model.js";
+import ledgerModel from "../models/ledger.model.js";
+
+
+export async function createTransaction(req, res) {
+    const { fromAccount, toAccount, amount, idempotencyKey } = req.body;
+
+    if (!fromAccount || !toAccount || !amount || !idempotencyKey) {
+        return res.status(400).json({                     //client side se error hone pr 400 status code
+            success: false,
+            message: "fromAccount, toAccount, amount and idempotencyKey are required fields"
+        })
+    }
+
+    const fromUserAccount = await accountModel.findOne({
+        _id: fromAccount
+    });
+    const toUserAccount = await accountModel.findOne({
+        _id: toAccount
+    });
+
+    if (!fromUserAccount || !toUserAccount) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid fromAccount or toAccount"
+        })
+    }
+
+    const isTransactionAlreadyExists = await transactionModel.findOne({
+        idempotencyKey: idempotencyKey
+    })
+
+    if (isTransactionAlreadyExists) {
+        if (isTransactionAlreadyExists.status === "COMPLETED") {
+            return res.status(200).json({
+                message: "Transaction already processed",
+                transaction: isTransactionAlreadyExists
+            })
+        }
+        if (isTransactionAlreadyExists.status === "PENDING") {
+            return res.status(200).json({
+                message: "Transaction is still processing"
+            })
+        }
+        if (isTransactionAlreadyExists.status === "FAILED") {
+            return res.status(500).json({
+                message: "Transaction processing failed,please try again"
+            })
+        }
+        if (isTransactionAlreadyExists.status === "REVERSED") {
+            return res.status(500).json({
+                message: "Transaction was revered please try again"
+            })
+        }
+    }
+
+    if (fromAccount.status !== "ACTIVE" || toUserAccount.status !== "ACTIVE") {
+        return res.status(400).json({
+            success: false,
+            message: "Both fromAccount and toAccount must be ACTIVE to process transaction"
+        })
+    }
+    
+
+
+}
