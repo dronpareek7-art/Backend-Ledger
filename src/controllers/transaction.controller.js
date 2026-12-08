@@ -1,6 +1,7 @@
 import accountModel from "../models/account.model.js";
 import transactionModel from "../models/transaction.model.js";
 import ledgerModel from "../models/ledger.model.js";
+import mongoose from "mongoose";
 
 
 export async function createTransaction(req, res) {
@@ -61,7 +62,21 @@ export async function createTransaction(req, res) {
             message: "Both fromAccount and toAccount must be ACTIVE to process transaction"
         })
     }
-    
+    const balance = await fromUserAccount.getBalance();
 
+    if (balance < amount) {
+        return res.status(400).json({
+            message: `Insufficient Balance . Current balance is${balance},request amount is ${amount}`
+        })
+    }
+    const session = await mongoose.startSession();
+    session.startTransaction();
 
+    const transaction = await transactionModel.create({
+        fromAccount,
+        toAccount,
+        amount,
+        idempotencyKey,
+        status: "PENDING"
+    }, { session });
 }
