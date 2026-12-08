@@ -79,4 +79,29 @@ export async function createTransaction(req, res) {
         idempotencyKey,
         status: "PENDING"
     }, { session });
+
+    const debitLedgerEntry = await ledgerModel.create({
+        account: fromAccount,
+        amount: amount,
+        transaction: transaction._id,
+        type: "CREDIT"
+    }, { session });
+
+    const creditLedgerEntry = await ledgerModel.create({
+        account: toAccount,
+        amount: amount,
+        transaction: transaction._id,
+        type: "DEBIT"
+    }, { session });
+
+    transaction.status = "COMPLETED"
+    await transaction.save({ session });
+
+    await session.commitTransaction();
+    session.endSession();
+
+    return res.status(201).json({
+        message: "Transaction Completed Successfully",
+        transaction:transaction
+    })
 }
