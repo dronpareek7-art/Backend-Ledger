@@ -22,16 +22,22 @@ const userSchema = new mongoose.Schema({
         required: [true, "password is required for creating an account"],
         minlength: [6, "password should be contain more than six characters"],
         select: false   //database ke ander jab koi query chalayenge toh password ko bina maange ye nahi aayega
+    },
+    systemUser: {
+        type: Boolean,
+        default: false,
+        immutable: true,
+        select: false
     }
 }, { timestamps: true });
 
 userSchema.pre("save", async function () {
     if (!this.isModified("password")) {
-        return 
+        return
     };
     const hashedPassword = await bcrypt.hash(this.password, 10)
     this.password = hashedPassword;
-    return 
+    return
 });
 
 userSchema.methods.comparePassword = async function (password) {

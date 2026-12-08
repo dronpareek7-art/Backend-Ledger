@@ -31,7 +31,8 @@ const transactionSchema = new mongoose.Schema({
         required: [true, "Idempotency key is required for creating a transaction"],
         index: true,
         unique: true
-    }                                 //client side generate hoti hai for transaction repeat na ho
+    }     //client side generate hoti hai for transaction repeat na ho 
+    
 }, { timestamps: true });
 
 const transactionModel = mongoose.model("transaction", transactionSchema);

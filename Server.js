@@ -2,7 +2,7 @@ import dotenv from "dotenv";
 dotenv.config();
 import app from "./src/app.js";
 import { ConnectDb } from "./src/config/db.js";
-const PORT = 4000;
+const PORT = process.env.PORT || 4000;
 
 async function StartServer() {
     try {
