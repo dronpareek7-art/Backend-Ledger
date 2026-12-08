@@ -1,6 +1,6 @@
-import accountModel from "../models/account.model";
-import transactionModel from "../models/transaction.model";
-import ledgerModel from "../models/ledger.model";
+import accountModel from "../models/account.model.js";
+import transactionModel from "../models/transaction.model.js";
+import ledgerModel from "../models/ledger.model.js";
 
 
 export async function createTransaction(req, res) {
