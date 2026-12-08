@@ -7,7 +7,7 @@ export async function createTransaction(req, res) {
     const { fromAccount, toAccount, amount, idempotencyKey } = req.body;
 
     if (!fromAccount || !toAccount || !amount || !idempotencyKey) {
-        return res.status(400).json({
+        return res.status(400).json({                     //client side se error hone pr 400 status code
             success: false,
             message: "fromAccount, toAccount, amount and idempotencyKey are required fields"
         })
