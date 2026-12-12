@@ -56,7 +56,7 @@ export async function createTransaction(req, res) {
         }
     }
 
-    if (fromAccount.status !== "ACTIVE" || toUserAccount.status !== "ACTIVE") {
+    if (fromUserAccount.status !== "ACTIVE" || toUserAccount.status !== "ACTIVE") {
         return res.status(400).json({
             success: false,
             message: "Both fromAccount and toAccount must be ACTIVE to process transaction"
@@ -72,27 +72,27 @@ export async function createTransaction(req, res) {
     const session = await mongoose.startSession();
     session.startTransaction();
 
-    const transaction = await transactionModel.create({
+    const transaction = new transactionModel({
         fromAccount,
         toAccount,
         amount,
         idempotencyKey,
         status: "PENDING"
-    }, { session });
+    });
 
-    const debitLedgerEntry = await ledgerModel.create({
+    const debitLedgerEntry = await ledgerModel.create([{
         account: fromAccount,
         amount: amount,
         transaction: transaction._id,
         type: "CREDIT"
-    }, { session });
+    }], { session });
 
-    const creditLedgerEntry = await ledgerModel.create({
+    const creditLedgerEntry = await ledgerModel.create([{
         account: toAccount,
         amount: amount,
         transaction: transaction._id,
         type: "DEBIT"
-    }, { session });
+    }], { session });
 
     transaction.status = "COMPLETED"
     await transaction.save({ session });
@@ -102,6 +102,74 @@ export async function createTransaction(req, res) {
 
     return res.status(201).json({
         message: "Transaction Completed Successfully",
-        transaction:transaction
+        transaction: transaction
     })
+}
+
+
+export async function createInitialFundsTransaction(req, res) {
+
+    const { toAccount, amount, idempotencyKey } = req.body;
+    if (!toAccount || !amount || !idempotencyKey) {
+        return res.status(400).json({
+            message: "All fields are required"
+        })
+    }
+    const toUserAccount = await accountModel.findOne({
+        _id: toAccount
+    });
+
+    if (!toUserAccount) {
+        return res.status(400).json({
+            message: "Invalid toAccount"
+        })
+    };
+    const fromUserAccount = await accountModel.findOne({
+        // systemUser: true,
+        user: req.user._id
+    });
+
+    if (!fromUserAccount) {
+        return res.status(400).json({
+            message: "System user account is not found"
+        })
+    }
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    const transaction = new transactionModel({
+        fromAccount: fromUserAccount._id,
+        toAccount,
+        amount,
+        idempotencyKey,
+        status: "PENDING"
+    });
+
+    const debitLedgerEntry = await ledgerModel.create([{
+        account: fromUserAccount._id,
+        amount: amount,
+        transaction: transaction._id,
+        type: "DEBIT"
+    }], { session });
+
+    const creditLedgerEntry = await ledgerModel.create([{
+        account: toUserAccount._id,
+        amount: amount,
+        transaction,
+        status: "CREDIT"
+    }], { session });
+
+
+    transaction.status = "COMPLETED";
+    await transaction.save({ session });
+
+    await session.commitTransaction();
+    session.endSession();
+
+    return res.status(201).json({
+        message: "Inital fund transaction completed successfully",
+        transaction: transaction
+    })
+
 }
