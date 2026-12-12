@@ -23,6 +23,10 @@ const userSchema = new mongoose.Schema({
         minlength: [6, "password should be contain more than six characters"],
         select: false   //database ke ander jab koi query chalayenge toh password ko bina maange ye nahi aayega
     },
+    isDemo: {
+        type: Boolean,
+        default: false
+    },
     systemUser: {
         type: Boolean,
         default: false,

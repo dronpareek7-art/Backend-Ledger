@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import userModel from "../models/user.model.js";
 import accountModel from "../models/account.model.js";
 
 export async function createAccount(req, res) {
@@ -76,5 +77,27 @@ export async function getAccountBalanceController(req, res) {
             success: false,
             message: "Internal server error"
         })
+    }
+}
+
+// demo people everyone can pay; never sends email or balance
+export async function getAccountDirectoryController(req, res) {
+    try {
+        const users = await userModel.find({ isDemo: true }).sort({ createdAt: 1 }).limit(5);
+
+        const accounts = await Promise.all(users.map(async (user) => {
+            const account = await accountModel.findOne({ user: user._id, status: "ACTIVE" });
+            return account && {
+                accountId: account._id,
+                name: user.name,
+                currency: account.currency,
+                status: account.status
+            };
+        }));
+
+        return res.status(200).json({ accounts: accounts.filter(Boolean) })
+    } catch (error) {
+        console.error("Directory Error:", error.message);
+        return res.status(500).json({ success: false, message: "Internal server error" })
     }
 }
