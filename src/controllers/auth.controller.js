@@ -1,3 +1,4 @@
+import tokenBlackListModel from "../models/blacklist.model.js";
 import userModel from "../models/user.model.js";
 import jwt from "jsonwebtoken";
 // import { sendEmail } from "../services/email.service.js";
@@ -49,7 +50,7 @@ export async function register(req, res) {
         res.cookie("token", token);
 
         res.status(201).json({
-            message:"User registered successfully",
+            message: "User registered successfully",
             user: {
                 _id: user._id,
                 name: user.name,
@@ -123,7 +124,7 @@ export async function login(req, res) {
             });
 
         res.status(200).json({
-            message:"User login Successfully",
+            message: "User login Successfully",
             success: true,
             user: {
                 _id: user._id,
@@ -141,4 +142,26 @@ export async function login(req, res) {
             message: "Internal Server Error"
         })
     }
+}
+
+export async function userLogOutController(req, res) {
+    const token = req.cookies.token || req.headers.authorization?.split("")[1];
+
+    if (!token) {
+        return res.status(200).json({
+            message: "User looged out successfully"
+        })
+    }
+    // res.cookie("token", "");
+
+    await tokenBlackListModel.create({
+        token: token
+    })
+    res.clearCookie("token")
+    
+    return res.status(200).json({
+        success: true,
+        message: "User Logged Out Successfully"
+    })
+
 }

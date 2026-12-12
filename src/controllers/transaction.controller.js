@@ -72,13 +72,13 @@ export async function createTransaction(req, res) {
     const session = await mongoose.startSession();
     session.startTransaction();
 
-    const transaction = new transactionModel({
+    const transaction = (await transactionModel.create([{
         fromAccount,
         toAccount,
         amount,
         idempotencyKey,
         status: "PENDING"
-    });
+    }], { session }))[0]
 
     const debitLedgerEntry = await ledgerModel.create([{
         account: fromAccount,
@@ -87,6 +87,10 @@ export async function createTransaction(req, res) {
         type: "CREDIT"
     }], { session });
 
+    // await (() => {
+    //     return new Promise((resolve) => setTimeout(resolve, 100 * 1000));
+    // })()
+
     const creditLedgerEntry = await ledgerModel.create([{
         account: toAccount,
         amount: amount,
@@ -94,8 +98,11 @@ export async function createTransaction(req, res) {
         type: "DEBIT"
     }], { session });
 
-    transaction.status = "COMPLETED"
-    await transaction.save({ session });
+    await transactionModel.findOneAndUpdate(
+        { _id: transaction._id },
+        { status: "COMPLETED" },
+        { session }
+    )
 
     await session.commitTransaction();
     session.endSession();

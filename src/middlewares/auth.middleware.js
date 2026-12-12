@@ -1,3 +1,4 @@
+import tokenBlackListModel from "../models/blacklist.model.js";
 import userModel from "../models/user.model.js";
 import jwt from "jsonwebtoken";
 
@@ -9,6 +10,14 @@ export async function authMiddleware(req, res, next) {
         return res.status(401).json({
             success: false,
             message: "Unauthorized: Token is missing"
+        })
+    }
+
+    const isBlackListed = await tokenBlackListModel.findOne({ token });
+
+    if (!isBlackListed) {
+        return res.status(401).json({
+            message: "UnAuthorized access, token is Invalid"
         })
     }
     try {
@@ -37,6 +46,13 @@ export async function authSystemUserMiddleware(req, res, next) {
     if (!token) {
         return res.status(401).json({
             message: "Unauthorized access,token is missing"
+        })
+    }
+      const isBlackListed = await tokenBlackListModel.findOne({ token });
+
+    if (!isBlackListed) {
+        return res.status(401).json({
+            message: "UnAuthorized access, token is Invalid"
         })
     }
 
