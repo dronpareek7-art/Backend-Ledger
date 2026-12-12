@@ -20,12 +20,17 @@ const accountSchema = new mongoose.Schema({
         type: String,
         required: [true, "Currency is required"],
         default: "INR"
+    },
+    // increased on every transfer, so two transfers from one account cannot run together
+    lockVersion: {
+        type: Number,
+        default: 0
     }
 }, { timestamps: true });
 
 accountSchema.index({ user: 1, status: 1 });   //Compound index 
 
-accountSchema.methods.getBalance = async function () {
+accountSchema.methods.getBalance = async function (session = null) {
 
     const balanceData = await ledgerModel.aggregate([
         { $match: { account: this._id } },
@@ -59,7 +64,7 @@ accountSchema.methods.getBalance = async function () {
                 balance: { $subtract: ["$totalCredit", "$totalDebit"] }
             }
         }
-    ])
+    ]).session(session)
     if (balanceData.length === 0) {
         return 0
     }

@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import accountModel from "../models/account.model.js";
 
 export async function createAccount(req, res) {
@@ -23,36 +24,57 @@ export async function createAccount(req, res) {
 }
 
 export async function getUserAccountController(req, res) {
+    try {
+        const accounts = await accountModel.find({
+            user: req.user._id
+        });
 
-    const accounts = await accountModel.find({
-        user: req.user._id
-    });
-
-    res.status(200).json({
-        success: true,
-        message: "fetched all accounts",
-        accounts
-    })
-}
-export async function getAccountBalanceController(req, res) {
-    const { accountId } = req.params;
-
-    const account = await accountModel.findOne({
-        _id: accountId,
-        user: req.user._id
-    });
-
-    if (!account) {
-        return res.status(404).json({
-            message: "Account Not Found"
+        return res.status(200).json({
+            success: true,
+            message: "fetched all accounts",
+            accounts
         })
-    };
+    } catch (error) {
+        console.error("Get Accounts Error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        })
+    }
+}
 
-    const balance = await account.getBalance();
+export async function getAccountBalanceController(req, res) {
+    try {
+        const { accountId } = req.params;
 
-    res.status(200).json({
-        accountId: account._id,
-        balance: balance
-    })
+        if (!mongoose.isValidObjectId(accountId)) {
+            return res.status(400).json({
+                message: "Invalid accountId"
+            })
+        }
 
+        const account = await accountModel.findOne({
+            _id: accountId,
+            user: req.user._id
+        });
+
+        if (!account) {
+            return res.status(404).json({
+                message: "Account Not Found"
+            })
+        }
+
+        const balance = await account.getBalance();
+
+        return res.status(200).json({
+            accountId: account._id,
+            balance: balance
+        })
+    } catch (error) {
+        console.error("Get Balance Error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        })
+    }
 }

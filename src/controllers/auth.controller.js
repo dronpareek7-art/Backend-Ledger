@@ -4,10 +4,17 @@ import jwt from "jsonwebtoken";
 // import { sendEmail } from "../services/email.service.js";
 
 
+const cookieOptions = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax"
+};
+const maxAge = 3 * 24 * 60 * 60 * 1000;
+
 export async function register(req, res) {
     try {
-        const { email, name, password } = req.body;
-        if (!email || !name) {
+        const { email, name, password } = req.body ?? {};
+        if (typeof email !== "string" || typeof name !== "string" || !email || !name) {
             return res.status(400).json({
                 message: "Name and email is required",
                 success: false
@@ -47,7 +54,7 @@ export async function register(req, res) {
         // }
 
         const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: "3d" });
-        res.cookie("token", token);
+        res.cookie("token", token, { ...cookieOptions, maxAge });
 
         res.status(201).json({
             message: "User registered successfully",
@@ -88,9 +95,9 @@ export async function login(req, res) {
     try {
 
 
-        const { email, password } = req.body;
+        const { email, password } = req.body ?? {};
 
-        if (!email || !password) {
+        if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
             return res.status(400).json({
                 success: false,
                 message: "Email and password required"
@@ -113,15 +120,9 @@ export async function login(req, res) {
                 message: "Email or password is Invalid"
             })
         }
-        const token = jwt.sign({ user: user._id }, process.env.JWT_SECRET, { expiresIn: "3d" });
+        const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: "3d" });
 
-        res.cookie("token", token,
-            {
-                httpOnly: true,
-                secure: process.env.NODE_ENV === "production",
-                sameSite: "lax",
-                maxAge: 3 * 24 * 60 * 60 * 1000
-            });
+        res.cookie("token", token, { ...cookieOptions, maxAge });
 
         res.status(200).json({
             message: "User login Successfully",
@@ -145,23 +146,24 @@ export async function login(req, res) {
 }
 
 export async function userLogOutController(req, res) {
-    const token = req.cookies.token || req.headers.authorization?.split("")[1];
+    try {
+        const token = req.cookies.token || req.headers.authorization?.split(" ")[1];
 
-    if (!token) {
+        if (token) {
+            // upsert: logging out twice with the same token must not fail
+            await tokenBlackListModel.updateOne({ token }, { token }, { upsert: true });
+        }
+        res.clearCookie("token", cookieOptions);
+
         return res.status(200).json({
-            message: "User looged out successfully"
+            success: true,
+            message: "User Logged Out Successfully"
+        })
+    } catch (error) {
+        console.error("Logout Error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
         })
     }
-    // res.cookie("token", "");
-
-    await tokenBlackListModel.create({
-        token: token
-    })
-    res.clearCookie("token")
-    
-    return res.status(200).json({
-        success: true,
-        message: "User Logged Out Successfully"
-    })
-
 }

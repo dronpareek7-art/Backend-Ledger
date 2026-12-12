@@ -15,14 +15,14 @@ export async function authMiddleware(req, res, next) {
 
     const isBlackListed = await tokenBlackListModel.findOne({ token });
 
-    if (!isBlackListed) {
+    if (isBlackListed) {
         return res.status(401).json({
             message: "UnAuthorized access, token is Invalid"
         })
     }
     try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        const user = await userModel.findById(decoded.user);
+        const user = await userModel.findById(decoded.userId);
         if (!user) {
             return res.status(401).json({
                 success: false,
@@ -50,7 +50,7 @@ export async function authSystemUserMiddleware(req, res, next) {
     }
       const isBlackListed = await tokenBlackListModel.findOne({ token });
 
-    if (!isBlackListed) {
+    if (isBlackListed) {
         return res.status(401).json({
             message: "UnAuthorized access, token is Invalid"
         })
@@ -60,6 +60,11 @@ export async function authSystemUserMiddleware(req, res, next) {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
         const user = await userModel.findById(decoded.userId).select("+systemUser");
 
+        if (!user) {
+            return res.status(401).json({
+                message: "Unauthorized: User not found"
+            })
+        }
         if (!user.systemUser) {
             return res.status(403).json({
                 message: "Forbidden access,not a system user"
@@ -70,7 +75,7 @@ export async function authSystemUserMiddleware(req, res, next) {
     }
     catch (error) {
         return res.status(401).json({
-            message: "Unauthorized access , token is missing "
+            message: "Unauthorized access, token is Invalid"
         })
     }
 

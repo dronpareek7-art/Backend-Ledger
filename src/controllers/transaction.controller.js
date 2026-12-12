@@ -3,180 +3,208 @@ import transactionModel from "../models/transaction.model.js";
 import ledgerModel from "../models/ledger.model.js";
 import mongoose from "mongoose";
 
+// an error that carries the HTTP status we want to send
+class RequestError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
 
-export async function createTransaction(req, res) {
-    const { fromAccount, toAccount, amount, idempotencyKey } = req.body;
+function validateInput(accountIds, amount, idempotencyKey) {
+    if (!accountIds.every((id) => typeof id === "string" && mongoose.isValidObjectId(id))) {
+        throw new RequestError(400, "Invalid account id");
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+        throw new RequestError(400, "amount must be a number greater than 0");
+    }
+    if (typeof idempotencyKey !== "string" || !idempotencyKey.trim()) {
+        throw new RequestError(400, "idempotencyKey must be a non-empty string");
+    }
+}
 
-    if (!fromAccount || !toAccount || !amount || !idempotencyKey) {
-        return res.status(400).json({                     //client side se error hone pr 400 status code
+// reply for an idempotencyKey that was already used
+function replyForExisting(res, existing, { fromAccount, toAccount, amount }) {
+    const sameRequest =
+        existing.fromAccount.equals(fromAccount) &&
+        existing.toAccount.equals(toAccount) &&
+        existing.amount === amount;
+
+    if (!sameRequest) {
+        return res.status(409).json({
             success: false,
-            message: "fromAccount, toAccount, amount and idempotencyKey are required fields"
+            message: "idempotencyKey was already used for a different transaction"
         })
     }
-
-    const fromUserAccount = await accountModel.findOne({
-        _id: fromAccount
-    });
-    const toUserAccount = await accountModel.findOne({
-        _id: toAccount
-    });
-
-    if (!fromUserAccount || !toUserAccount) {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid fromAccount or toAccount"
+    if (existing.status === "COMPLETED") {
+        return res.status(200).json({
+            message: "Transaction already processed",
+            transaction: existing
         })
     }
-
-    const isTransactionAlreadyExists = await transactionModel.findOne({
-        idempotencyKey: idempotencyKey
-    })
-
-    if (isTransactionAlreadyExists) {
-        if (isTransactionAlreadyExists.status === "COMPLETED") {
-            return res.status(200).json({
-                message: "Transaction already processed",
-                transaction: isTransactionAlreadyExists
-            })
-        }
-        if (isTransactionAlreadyExists.status === "PENDING") {
-            return res.status(200).json({
-                message: "Transaction is still processing"
-            })
-        }
-        if (isTransactionAlreadyExists.status === "FAILED") {
-            return res.status(500).json({
-                message: "Transaction processing failed,please try again"
-            })
-        }
-        if (isTransactionAlreadyExists.status === "REVERSED") {
-            return res.status(500).json({
-                message: "Transaction was revered please try again"
-            })
-        }
+    if (existing.status === "PENDING") {
+        return res.status(200).json({ message: "Transaction is still processing" })
     }
-
-    if (fromUserAccount.status !== "ACTIVE" || toUserAccount.status !== "ACTIVE") {
-        return res.status(400).json({
-            success: false,
-            message: "Both fromAccount and toAccount must be ACTIVE to process transaction"
-        })
+    if (existing.status === "FAILED") {
+        return res.status(500).json({ message: "Transaction processing failed,please try again" })
     }
-    const balance = await fromUserAccount.getBalance();
+    return res.status(500).json({ message: "Transaction was reversed please try again" })
+}
 
-    if (balance < amount) {
-        return res.status(400).json({
-            message: `Insufficient Balance . Current balance is${balance},request amount is ${amount}`
-        })
+function handleError(res, error) {
+    if (error instanceof RequestError) {
+        return res.status(error.status).json({ success: false, message: error.message })
     }
-    const session = await mongoose.startSession();
-    session.startTransaction();
+    if (error.code === 11000) {
+        return res.status(409).json({ success: false, message: "Duplicate request, please retry" })
+    }
+    console.error("Transaction Error:", error.message);
+    return res.status(500).json({ success: false, message: "Internal server error" })
+}
 
-    const transaction = (await transactionModel.create([{
+// writes the transaction and both ledger entries inside the given session
+async function saveTransaction({ fromAccount, toAccount, amount, idempotencyKey }, session) {
+    const [transaction] = await transactionModel.create([{
         fromAccount,
         toAccount,
         amount,
         idempotencyKey,
         status: "PENDING"
-    }], { session }))[0]
+    }], { session });
 
-    const debitLedgerEntry = await ledgerModel.create([{
+    // sender loses money
+    await ledgerModel.create([{
         account: fromAccount,
-        amount: amount,
+        amount,
+        transaction: transaction._id,
+        type: "DEBIT"
+    }], { session });
+
+    // receiver gets money
+    await ledgerModel.create([{
+        account: toAccount,
+        amount,
         transaction: transaction._id,
         type: "CREDIT"
     }], { session });
 
-    // await (() => {
-    //     return new Promise((resolve) => setTimeout(resolve, 100 * 1000));
-    // })()
-
-    const creditLedgerEntry = await ledgerModel.create([{
-        account: toAccount,
-        amount: amount,
-        transaction: transaction._id,
-        type: "DEBIT"
-    }], { session });
-
-    await transactionModel.findOneAndUpdate(
-        { _id: transaction._id },
-        { status: "COMPLETED" },
-        { session }
-    )
-
-    await session.commitTransaction();
-    session.endSession();
-
-    return res.status(201).json({
-        message: "Transaction Completed Successfully",
-        transaction: transaction
-    })
-}
-
-
-export async function createInitialFundsTransaction(req, res) {
-
-    const { toAccount, amount, idempotencyKey } = req.body;
-    if (!toAccount || !amount || !idempotencyKey) {
-        return res.status(400).json({
-            message: "All fields are required"
-        })
-    }
-    const toUserAccount = await accountModel.findOne({
-        _id: toAccount
-    });
-
-    if (!toUserAccount) {
-        return res.status(400).json({
-            message: "Invalid toAccount"
-        })
-    };
-    const fromUserAccount = await accountModel.findOne({
-        // systemUser: true,
-        user: req.user._id
-    });
-
-    if (!fromUserAccount) {
-        return res.status(400).json({
-            message: "System user account is not found"
-        })
-    }
-
-    const session = await mongoose.startSession();
-    session.startTransaction();
-
-    const transaction = new transactionModel({
-        fromAccount: fromUserAccount._id,
-        toAccount,
-        amount,
-        idempotencyKey,
-        status: "PENDING"
-    });
-
-    const debitLedgerEntry = await ledgerModel.create([{
-        account: fromUserAccount._id,
-        amount: amount,
-        transaction: transaction._id,
-        type: "DEBIT"
-    }], { session });
-
-    const creditLedgerEntry = await ledgerModel.create([{
-        account: toUserAccount._id,
-        amount: amount,
-        transaction,
-        status: "CREDIT"
-    }], { session });
-
-
     transaction.status = "COMPLETED";
     await transaction.save({ session });
+    return transaction;
+}
 
-    await session.commitTransaction();
-    session.endSession();
+function checkAccounts(from, to) {
+    if (from._id.equals(to._id)) {
+        throw new RequestError(400, "fromAccount and toAccount cannot be the same");
+    }
+    if (from.status !== "ACTIVE" || to.status !== "ACTIVE") {
+        throw new RequestError(400, "Both fromAccount and toAccount must be ACTIVE to process transaction");
+    }
+    if (from.currency !== to.currency) {
+        throw new RequestError(400, "Both accounts must use the same currency");
+    }
+}
 
-    return res.status(201).json({
-        message: "Inital fund transaction completed successfully",
-        transaction: transaction
-    })
+export async function createTransaction(req, res) {
+    let session;
+    try {
+        const { fromAccount, toAccount, amount, idempotencyKey } = req.body ?? {};
 
+        if (!fromAccount || !toAccount || amount === undefined || !idempotencyKey) {
+            throw new RequestError(400, "fromAccount, toAccount, amount and idempotencyKey are required fields");
+        }
+        validateInput([fromAccount, toAccount], amount, idempotencyKey);
+
+        // the sender account must belong to the logged in user
+        const fromUserAccount = await accountModel.findOne({ _id: fromAccount, user: req.user._id });
+        const toUserAccount = await accountModel.findById(toAccount);
+
+        if (!fromUserAccount || !toUserAccount) {
+            throw new RequestError(400, "Invalid fromAccount or toAccount");
+        }
+
+        const request = { fromAccount, toAccount, amount, idempotencyKey };
+        let existing = await transactionModel.findOne({ idempotencyKey });
+        if (existing) {
+            return replyForExisting(res, existing, request);
+        }
+
+        checkAccounts(fromUserAccount, toUserAccount);
+
+        session = await mongoose.startSession();
+        let transaction;
+
+        // withTransaction commits, aborts on error, and retries on write conflicts
+        await session.withTransaction(async () => {
+            // lock the sender first, then read the balance
+            await accountModel.updateOne({ _id: fromAccount }, { $inc: { lockVersion: 1 } }, { session });
+
+            existing = await transactionModel.findOne({ idempotencyKey }).session(session);
+            if (existing) return;
+
+            const balance = await fromUserAccount.getBalance(session);
+            if (balance < amount) {
+                throw new RequestError(400, `Insufficient Balance. Current balance is ${balance}, requested amount is ${amount}`);
+            }
+            transaction = await saveTransaction(request, session);
+        });
+
+        if (existing) {
+            return replyForExisting(res, existing, request);
+        }
+
+        return res.status(201).json({
+            message: "Transaction Completed Successfully",
+            transaction
+        })
+    } catch (error) {
+        return handleError(res, error);
+    } finally {
+        await session?.endSession();
+    }
+}
+
+export async function createInitialFundsTransaction(req, res) {
+    let session;
+    try {
+        const { toAccount, amount, idempotencyKey } = req.body ?? {};
+
+        if (!toAccount || amount === undefined || !idempotencyKey) {
+            throw new RequestError(400, "All fields are required");
+        }
+        validateInput([toAccount], amount, idempotencyKey);
+
+        const toUserAccount = await accountModel.findById(toAccount);
+        if (!toUserAccount) {
+            throw new RequestError(400, "Invalid toAccount");
+        }
+
+        const fromUserAccount = await accountModel.findOne({ user: req.user._id });
+        if (!fromUserAccount) {
+            throw new RequestError(400, "System user account is not found");
+        }
+
+        const request = { fromAccount: fromUserAccount._id, toAccount, amount, idempotencyKey };
+        const existing = await transactionModel.findOne({ idempotencyKey });
+        if (existing) {
+            return replyForExisting(res, existing, request);
+        }
+
+        checkAccounts(fromUserAccount, toUserAccount);
+
+        session = await mongoose.startSession();
+        let transaction;
+        await session.withTransaction(async () => {
+            transaction = await saveTransaction(request, session);
+        });
+
+        return res.status(201).json({
+            message: "Initial fund transaction completed successfully",
+            transaction
+        })
+    } catch (error) {
+        return handleError(res, error);
+    } finally {
+        await session?.endSession();
+    }
 }

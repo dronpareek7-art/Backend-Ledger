@@ -19,4 +19,14 @@ app.use("/api/account", accountRouter);
 app.use("/api/transactions", transactionRouter);
 
 // verifyEmailConnection()
+// sends errors (for example broken JSON) as JSON, without file paths
+app.use((error, req, res, next) => {
+    const status = error.status || 500;
+    if (status === 500) console.error("Server Error:", error.message);
+    res.status(status).json({
+        success: false,
+        message: status === 500 ? "Internal server error" : "Invalid request"
+    })
+})
+
 export default app;
