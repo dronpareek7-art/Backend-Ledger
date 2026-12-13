@@ -208,3 +208,36 @@ export async function createInitialFundsTransaction(req, res) {
         await session?.endSession();
     }
 }
+
+// latest transactions of the logged in user, both sent and received
+export async function getTransactionHistory(req, res) {
+    try {
+        const ids = await accountModel.find({ user: req.user._id }).distinct("_id");
+        const withName = { select: "user", populate: { path: "user", select: "name" } };
+
+        const list = await transactionModel
+            .find({ $or: [{ fromAccount: { $in: ids } }, { toAccount: { $in: ids } }] })
+            .sort({ createdAt: -1 })
+            .limit(20)
+            .populate({ path: "fromAccount", ...withName })
+            .populate({ path: "toAccount", ...withName });
+
+        const transactions = list.map((t) => {
+            const sent = ids.some((id) => id.equals(t.fromAccount?._id));
+            const other = sent ? t.toAccount : t.fromAccount;
+            const isBonus = t.idempotencyKey === `welcome-${req.user._id}`;
+            return {
+                _id: t._id,
+                direction: sent ? "sent" : "received",
+                name: isBonus ? "Welcome bonus" : other?.user?.name ?? "Unknown account",
+                amount: t.amount,
+                status: t.status,
+                createdAt: t.createdAt
+            };
+        });
+
+        return res.status(200).json({ transactions })
+    } catch (error) {
+        return handleError(res, error);
+    }
+}
