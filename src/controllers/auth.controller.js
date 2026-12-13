@@ -109,15 +109,15 @@ export async function login(req, res) {
         }).select("+password");
 
         if (!user) {
-            return res.status(401).json({
-                message: "Email or password is Invalid"
+            return res.status(404).json({
+                message: "User not registered"
             })
         }
 
         const isValidPassword = await user.comparePassword(password);
         if (!isValidPassword) {
             return res.status(401).json({
-                message: "Email or password is Invalid"
+                message: "Password is incorrect"
             })
         }
         const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: "3d" });

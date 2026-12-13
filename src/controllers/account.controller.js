@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { giveWelcomeBonus } from "../services/welcomeBonus.service.js";
 import userModel from "../models/user.model.js";
 import accountModel from "../models/account.model.js";
 
@@ -9,6 +10,12 @@ export async function createAccount(req, res) {
         const account = await accountModel.create({
             user: user._id,
         })
+
+        try {
+            await giveWelcomeBonus(account);
+        } catch (error) {
+            console.error("Welcome Bonus Error:", error.message);
+        }
         return res.status(201).json({
             success: true,
             message: "Account created successfully",
